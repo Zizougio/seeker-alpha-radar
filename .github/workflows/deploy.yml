@@ -1,0 +1,61 @@
+name: Build & Deploy — Seeker Alpha Radar
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install deps
+        run: npm i
+
+      # Patch percorsi assoluti → relativi (per GitHub Pages su /<repo>)
+      - name: Patch asset paths for Pages
+        run: |
+          sed -i 's|href="/manifest.json"|href="manifest.json"|g' index.html
+          sed -i 's|src="/sw.js"|src="sw.js"|g' index.html || true
+          sed -i 's|/icon-192.png|icon-192.png|g' public/manifest.json
+          sed -i 's|/icon-512.png|icon-512.png|g' public/manifest.json
+          # registra SW con path relativo
+          sed -i 's|navigator.serviceWorker.register('/sw.js')|navigator.serviceWorker.register('sw.js')|g' src/main.tsx
+
+      - name: Build (Vite, base relativa)
+        env:
+          VITE_BIRDEYE_API_KEY: ${{ secrets.BIRDEYE_API_KEY }}
+        run: npm run build -- --base=./
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
